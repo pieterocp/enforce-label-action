@@ -4,6 +4,8 @@ name: Go release
 # the runner expects (action.yml, invoke-binary.js, bin/*) tagged <version>.
 # It appends to the linear `release/go` branch and never touches `3.x`/master,
 # so the existing JavaScript/Docker action stays untouched until cutover.
+# Stable versions also move the floating major tag (e.g. 4); every version
+# gets a GitHub Release (marked pre-release when it has a suffix like -rc1).
 
 permissions: {}
 
@@ -115,3 +117,19 @@ jobs:
           git tag "$VERSION"
           git_remote push origin release/go "refs/tags/$VERSION"
           echo "Published $REPO@$VERSION ($(git rev-parse HEAD))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          # Stable releases also move the floating major tag (e.g. 4) that
+          # consumers pin to. Pre-releases (4.0.0-rc1) never touch it.
+          if [[ "$VERSION" != *-* ]]; then
+            major="${VERSION%%.*}"
+            git tag -f "$major"
+            git_remote push --force origin "refs/tags/$major"
+            echo "Moved floating tag $major -> $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+            prerelease_flag=()
+          else
+            prerelease_flag=(--prerelease)
+          fi
+
+          # GitHub Release for the tag (pre-release when the version has a suffix).
+          gh release create "$VERSION" --repo "$REPO" --title "$VERSION" \
+            --generate-notes --verify-tag "${prerelease_flag[@]}"
